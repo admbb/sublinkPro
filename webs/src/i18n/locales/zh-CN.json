@@ -2575,6 +2575,15 @@
         }
       },
       "reasons": {
+        "gemini_marker_missing": "未找到 Gemini 可用性标记，无法确认是否解锁",
+        "google_challenge": "Google 要求人机验证，请稍后重测",
+        "consent_required": "Google 要求确认隐私条款",
+        "login_required": "已跳转到登录页",
+        "unexpected_redirect": "未到达预期的服务页面",
+        "empty_response": "服务返回空页面",
+        "region_blocked": "当前地区受限",
+        "workspace_only_region": "该地区仅限 Workspace 用户",
+        "status_429": "请求过于频繁，请稍后重测",
         "ip_banned": "IP 被封禁",
         "unsupported_country": "当前地区不支持",
         "region_restricted": "地区受限",

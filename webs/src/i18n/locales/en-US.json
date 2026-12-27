@@ -2575,6 +2575,15 @@
         }
       },
       "reasons": {
+        "gemini_marker_missing": "Gemini availability marker missing. Access could not be verified.",
+        "google_challenge": "Google requires verification. Try again later.",
+        "consent_required": "Google requests privacy consent",
+        "login_required": "Redirected to sign-in",
+        "unexpected_redirect": "Unexpected destination page",
+        "empty_response": "Empty response from the service",
+        "region_blocked": "Region blocked",
+        "workspace_only_region": "Workspace users only in this region",
+        "status_429": "Too many requests. Try again later.",
         "ip_banned": "IP banned",
         "unsupported_country": "Unsupported country",
         "region_restricted": "Region restricted",

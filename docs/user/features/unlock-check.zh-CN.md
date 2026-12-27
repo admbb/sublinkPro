@@ -132,7 +132,9 @@ SublinkPro 现在支持在节点检测流程中附带执行 **流媒体 / AI 服
 > `reachable` 与 `available` 不完全等价。
 > 
 > Provider 返回 `available` 时表示检测到了该服务对应的解锁标记或 API 可用性结果；`reachable` 仅表示入口可达，不应视为完整解锁。
-> Gemini 检测会进一步读取页面内的功能可用性标记；只有出现明确可用标记时才判定为 `available`，未找到该标记时按 `restricted` 处理，避免把地域受限但仍返回 HTTP 成功的页面误判为“解锁”。
+> Gemini 优先检查明确的地区限制提示和功能标记。若缺少功能标记，仅在识别出 Gemini 应用页面后才使用页面中的地区代码辅助判断。仍缺少依据时返回 `unknown`（`gemini_marker_missing`）。只筛选 `available` 的规则仍会排除这些节点。
+>
+> `google_challenge` 表示 Google 要求人机验证，`status_429` 表示请求过于频繁，可稍后重测。隐私同意页（`consent_required`）、登录页（`login_required`）、意外跳转（`unexpected_redirect`）和空响应（`empty_response`）也会返回 `unknown`。
 > OpenAI 的 `partial` 表示上游检测语义中的“Only Available with Web Browser”或“Only Available with Mobile APP”；Disney+ 的 `partial` 表示该地区处于 `Available Soon` 状态；Netflix 的 `partial` 表示 Originals Only。
 
 ---

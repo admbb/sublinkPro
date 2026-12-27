@@ -128,20 +128,20 @@ func TestEvaluateGeminiUnlockProbe(t *testing.T) {
 		{
 			name:       "region fallback ignored when page lacks the bardchatui signature",
 			response:   unlockTestResponse(http.StatusOK, "https://gemini.google.com/", `gemini ,2,1,200,"HKG" tail`),
-			wantStatus: models.UnlockStatusRestricted,
+			wantStatus: models.UnlockStatusUnknown,
 			wantReason: "gemini_marker_missing",
 		},
 		{
 			name:       "region fallback ignored when the final host is not gemini.google.com",
 			response:   unlockTestResponse(http.StatusOK, "https://accounts.google.com/ServiceLogin?continue=https://gemini.google.com/", `bardchatui ,2,1,200,"HKG" tail`),
-			wantStatus: models.UnlockStatusRestricted,
-			wantReason: "gemini_marker_missing",
+			wantStatus: models.UnlockStatusUnknown,
+			wantReason: "login_required",
 		},
 		{
 			name:       "accounts.google.com login page mentioning gemini is not a Gemini page",
 			response:   unlockTestResponse(http.StatusOK, "https://accounts.google.com/ServiceLogin?continue=https://gemini.google.com/", `<html>Sign in to continue to Gemini</html>`),
-			wantStatus: models.UnlockStatusRestricted,
-			wantReason: "gemini_marker_missing",
+			wantStatus: models.UnlockStatusUnknown,
+			wantReason: "login_required",
 		},
 		{
 			name:       "support.google.com gemini page is not a Gemini page",
@@ -173,8 +173,68 @@ func TestEvaluateGeminiUnlockProbe(t *testing.T) {
 		{
 			name:       "successful response without marker",
 			response:   &unlockHTTPResponse{StatusCode: http.StatusOK, Body: "generic google shell"},
-			wantStatus: models.UnlockStatusRestricted,
+			wantStatus: models.UnlockStatusUnknown,
 			wantReason: "gemini_marker_missing",
+		},
+		{
+			name:       "Google verification overrides flags",
+			response:   unlockTestResponse(200, "https://www.google.com/sorry/index", `"45617354":true`),
+			wantStatus: models.UnlockStatusUnknown,
+			wantReason: "google_challenge",
+		},
+		{
+			name:       "unusual traffic with HTTP 429",
+			response:   unlockTestResponse(429, "https://gemini.google.com/", `Our systems have detected unusual traffic from your computer network.`),
+			wantStatus: models.UnlockStatusUnknown,
+			wantReason: "google_challenge",
+		},
+		{
+			name:       "plain rate limit",
+			response:   unlockTestResponse(429, "https://gemini.google.com/", ``),
+			wantStatus: models.UnlockStatusUnknown,
+			wantReason: "status_429",
+		},
+		{
+			name:       "empty page",
+			response:   unlockTestResponse(200, "https://gemini.google.com/", `  `),
+			wantStatus: models.UnlockStatusUnknown,
+			wantReason: "empty_response",
+		},
+		{
+			name:       "login with experiment",
+			response:   unlockTestResponse(200, "https://accounts.google.com/", `"45617354":true`),
+			wantStatus: models.UnlockStatusUnknown,
+			wantReason: "login_required",
+		},
+		{
+			name:       "support with experiment",
+			response:   unlockTestResponse(200, "https://support.google.com/gemini/", `bardchatui "45617354":true`),
+			wantStatus: models.UnlockStatusUnknown,
+			wantReason: "unexpected_redirect",
+		},
+		{
+			name:       "untrusted host with experiment",
+			response:   unlockTestResponse(200, "https://gemini.google.com.example.org/", `"45617354":true`),
+			wantStatus: models.UnlockStatusUnknown,
+			wantReason: "unexpected_redirect",
+		},
+		{
+			name:       "redirect limit reached",
+			response:   unlockTestResponse(302, "https://gemini.google.com/", `"45617354":true`),
+			wantStatus: models.UnlockStatusUnknown,
+			wantReason: "status_302",
+		},
+		{
+			name:       "mixed case host and spaced region",
+			response:   unlockTestResponse(200, "https://GEMINI.Google.com/app?continue=/sorry/", `bardchatui , 2, 1 , 200, "USA"`),
+			wantStatus: models.UnlockStatusAvailable,
+			wantReason: "",
+		},
+		{
+			name:       "no final URL with signature",
+			response:   unlockTestResponse(200, "", `bardchatui ,2,1,200,"USA"`),
+			wantStatus: models.UnlockStatusAvailable,
+			wantReason: "",
 		},
 		{
 			name:       "forbidden",
@@ -210,28 +270,6 @@ func TestEvaluateGeminiUnlockProbe(t *testing.T) {
 			}
 			if result.Reason != tt.wantReason {
 				t.Fatalf("reason = %q, want %q", result.Reason, tt.wantReason)
-			}
-		})
-	}
-}
-
-func TestIsGeminiPageRejectsNonGeminiHosts(t *testing.T) {
-	tests := []struct {
-		name     string
-		resp     *unlockHTTPResponse
-		wantPage bool
-	}{
-		{name: "gemini host with signature", resp: unlockTestResponse(http.StatusOK, "https://gemini.google.com/app", "bardchatui"), wantPage: true},
-		{name: "host is case-insensitive", resp: unlockTestResponse(http.StatusOK, "https://GEMINI.Google.com/app", "bardchatui"), wantPage: true},
-		{name: "empty final url only needs signature", resp: unlockTestResponse(http.StatusOK, "", "bardchatui"), wantPage: true},
-		{name: "accounts.google.com is rejected even with signature", resp: unlockTestResponse(http.StatusOK, "https://accounts.google.com/ServiceLogin?continue=https://gemini.google.com/", "bardchatui"), wantPage: false},
-		{name: "support.google.com is rejected", resp: unlockTestResponse(http.StatusOK, "https://support.google.com/gemini/", "bardchatui gemini"), wantPage: false},
-		{name: "gemini host without signature", resp: unlockTestResponse(http.StatusOK, "https://gemini.google.com/", "gemini"), wantPage: false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := isGeminiPage(tt.resp); got != tt.wantPage {
-				t.Fatalf("isGeminiPage() = %v, want %v", got, tt.wantPage)
 			}
 		})
 	}

@@ -132,7 +132,9 @@ Common current statuses:
 > `reachable` and `available` are not equivalent.
 >
 > `available` means the Provider specific unlock marker or API availability result was detected. `reachable` only means the entry point is reachable and should not be treated as full unlock.
-> Gemini checks additionally read page level feature availability markers. Only explicit availability markers are treated as `available`. If the marker is absent, the result is treated as `restricted`, preventing region limited pages that still return HTTP success from being misclassified as “available”.
+> Gemini checks explicit regional restrictions and feature flags first. If flags are missing, it uses the region code only on a recognized Gemini app page. Insufficient evidence yields `unknown` (`gemini_marker_missing`). Filters that require `available` still exclude these nodes.
+>
+> `google_challenge` indicates a Google verification page. `status_429` indicates rate limiting. Retry later. Consent pages (`consent_required`), sign-in pages (`login_required`), unexpected redirects (`unexpected_redirect`), and empty responses (`empty_response`) also yield `unknown`.
 > OpenAI `partial` means “Only Available with Web Browser” or “Only Available with Mobile APP” in upstream check semantics. Disney+ `partial` means that region is `Available Soon`. Netflix `partial` means Originals Only.
 
 ---

@@ -55,7 +55,7 @@ func geminiExperimentValue(body string, pattern *regexp.Regexp, experimentID str
 
 // Google WIZ region code, e.g. `,2,1,200,"USA"`; the number pair before it
 // varies and the quotes may be escaped inside inline JS.
-var geminiRegionPattern = regexp.MustCompile(`,2,1,200,\\?"([A-Z]{3})\\?"`)
+var geminiRegionPattern = regexp.MustCompile(`,\s*2\s*,\s*1\s*,\s*200\s*,\s*\\?"([A-Z]{3})\\?"`)
 
 var geminiUnsupportedRegions = []string{"CHN", "HKG", "MAC", "RUS", "BLR", "IRN", "PRK", "SYR", "CUB"}
 
@@ -85,13 +85,39 @@ func (geminiUnlockChecker) Check(runtime UnlockRuntime) models.UnlockProviderRes
 }
 
 func evaluateGeminiUnlockProbe(runtime UnlockRuntime, resp *unlockHTTPResponse) models.UnlockProviderResult {
-	if resp.StatusCode >= 200 && resp.StatusCode < 400 {
-		if isGoogleConsentURL(resp.FinalURL) {
-			return models.UnlockProviderResult{Provider: models.UnlockProviderGemini, Status: models.UnlockStatusUnknown, Region: runtime.LandingCountry, Reason: "consent_required"}
+	unknown := func(reason string) models.UnlockProviderResult {
+		return models.UnlockProviderResult{Provider: models.UnlockProviderGemini, Status: models.UnlockStatusUnknown, Region: runtime.LandingCountry, Reason: reason}
+	}
+	final, err := url.Parse(strings.TrimSpace(resp.FinalURL))
+	if err != nil {
+		return unknown("unexpected_redirect")
+	}
+	host := strings.ToLower(final.Hostname())
+	// Google serves verification pages with both success and error statuses.
+	googleHost := host == "google.com" || host == "www.google.com" || host == "sorry.google.com"
+	if (googleHost && (final.Path == "/sorry" || strings.HasPrefix(final.Path, "/sorry/"))) ||
+		strings.Contains(resp.Body, "our systems have detected unusual traffic from your computer network") {
+		return unknown("google_challenge")
+	}
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		switch host {
+		case "consent.google.com":
+			return unknown("consent_required")
+		case "accounts.google.com":
+			return unknown("login_required")
+		}
+		if resp.FinalURL != "" && host != "gemini.google.com" && host != "support.google.com" {
+			return unknown("unexpected_redirect")
 		}
 		// An explicit unavailability notice outranks every experiment flag.
 		if containsAny(resp.Body, geminiRestrictedMarkers) {
 			return models.UnlockProviderResult{Provider: models.UnlockProviderGemini, Status: models.UnlockStatusRestricted, Region: runtime.LandingCountry, Reason: "region_blocked"}
+		}
+		if host == "support.google.com" {
+			return unknown("unexpected_redirect")
+		}
+		if strings.TrimSpace(resp.Body) == "" {
+			return unknown("empty_response")
 		}
 		if value, present := geminiExperimentValue(resp.Body, geminiCurrentExperiment, geminiCurrentExperimentID); present {
 			return geminiExperimentResult(runtime, value)
@@ -99,7 +125,7 @@ func evaluateGeminiUnlockProbe(runtime UnlockRuntime, resp *unlockHTTPResponse) 
 		if value, present := geminiExperimentValue(resp.Body, geminiLegacyExperiment, geminiLegacyExperimentID); present {
 			return geminiExperimentResult(runtime, value)
 		}
-		if isGeminiPage(resp) {
+		if strings.Contains(resp.Body, "bardchatui") {
 			if region := extractGeminiRegion(resp.RawBody); region != "" {
 				for _, unsupported := range geminiUnsupportedRegions {
 					if region == unsupported {
@@ -109,7 +135,7 @@ func evaluateGeminiUnlockProbe(runtime UnlockRuntime, resp *unlockHTTPResponse) 
 				return models.UnlockProviderResult{Provider: models.UnlockProviderGemini, Status: models.UnlockStatusAvailable, Region: runtime.LandingCountry}
 			}
 		}
-		return models.UnlockProviderResult{Provider: models.UnlockProviderGemini, Status: models.UnlockStatusRestricted, Region: runtime.LandingCountry, Reason: "gemini_marker_missing"}
+		return unknown("gemini_marker_missing")
 	}
 	if resp.StatusCode == http.StatusForbidden {
 		return models.UnlockProviderResult{Provider: models.UnlockProviderGemini, Status: models.UnlockStatusRestricted, Region: runtime.LandingCountry, Reason: "status_403"}
@@ -117,7 +143,7 @@ func evaluateGeminiUnlockProbe(runtime UnlockRuntime, resp *unlockHTTPResponse) 
 	if resp.StatusCode == http.StatusUnavailableForLegalReasons {
 		return models.UnlockProviderResult{Provider: models.UnlockProviderGemini, Status: models.UnlockStatusRestricted, Region: runtime.LandingCountry, Reason: "status_451"}
 	}
-	return models.UnlockProviderResult{Provider: models.UnlockProviderGemini, Status: models.UnlockStatusUnknown, Region: runtime.LandingCountry, Reason: fmt.Sprintf("status_%d", resp.StatusCode)}
+	return unknown(fmt.Sprintf("status_%d", resp.StatusCode))
 }
 
 func geminiExperimentResult(runtime UnlockRuntime, value string) models.UnlockProviderResult {
@@ -132,30 +158,6 @@ func extractGeminiRegion(body string) string {
 		return strings.ToUpper(strings.TrimSpace(matches[1]))
 	}
 	return ""
-}
-
-// isGeminiPage reports whether the response is the Gemini web app itself: it
-// must have landed on gemini.google.com and carry the app's bardchatui
-// signature. Login or support pages that merely mention "gemini" in the URL
-// or body are rejected.
-func isGeminiPage(resp *unlockHTTPResponse) bool {
-	if resp.FinalURL != "" {
-		parsed, err := url.Parse(strings.TrimSpace(resp.FinalURL))
-		if err != nil || !strings.EqualFold(parsed.Hostname(), "gemini.google.com") {
-			return false
-		}
-	}
-	return strings.Contains(resp.Body, "bardchatui")
-}
-
-// isGoogleConsentURL reports whether the probe landed on the EU consent
-// interstitial (consent.google.com) instead of the requested Google service.
-func isGoogleConsentURL(finalURL string) bool {
-	parsed, err := url.Parse(strings.TrimSpace(finalURL))
-	if err != nil {
-		return false
-	}
-	return strings.EqualFold(parsed.Hostname(), "consent.google.com")
 }
 
 func init() {
