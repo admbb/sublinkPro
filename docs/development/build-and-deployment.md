@@ -161,59 +161,9 @@ docker compose up -d
 
 ### GitHub Actions Workflow
 
-The repository uses `.github/workflows/build-release.yml` for automated builds. Pushes to `dependabot/**` are excluded from this workflow. Dependabot PRs targeting `dev` run PR checks, and merging them into `dev` triggers the regular build pipeline.
+This fork builds only the Docker image for `linux/amd64` and `linux/arm64` using the multi-stage `Dockerfile`. Push to `main` (excluding documentation-only changes) or run the Docker Hub workflow manually on `main`. No standalone executables or GitHub Releases are published.
 
-| Channel | Trigger | Docker image tag | GitHub Release |
-| --- | --- | --- | --- |
-| Development | Push to `dev` | `dev` | None |
-| Preview | Push to `main` | `pre-YYMMDDHHMMSS` and `preview` | Pre-release with multi-platform binaries |
-| Stable | Push a `v*` tag | Version tag and `latest` | Full release with multi-platform binaries |
-
-Preview uses the same version for the release title, binary, Git tag, and fixed Docker tag, such as `pre-261125093045`. The workflow records Asia/Shanghai time to the second with a two-digit year when it first assigns the tag to the commit. A retry reuses that commit's tag. If the timestamp already belongs to another commit, the workflow tries the next second.
-
-After a Preview is published, the workflow points the rolling Docker tag `:preview` at the multi-platform image of the most recently published Preview. Use the timestamped tag to pin a specific build.
-
-Preview notes start from the most recently published GitHub release in the build's Git history. Both stable releases and prereleases qualify. If this is the first published release in that history, the notes cover the full history. Stable notes use the preceding `v*` tag. Both list the Docker image and platform binaries.
-
-Development builds embed `dev-<7-character SHA>` for display in the version card. Update a development deployment by pulling the rolling `:dev` image and recreating the container. A build superseded by a newer push skips the Docker push step.
-
-The one-line installer defaults to stable. To install or update to a Preview, use `--preview`. [Installation guide](../user/installation.md)
-
-Other branches run build validation. Preview and stable releases are published after the Docker image and binary artifacts are ready.
-
-#### Workflow Steps
-
-1. **Setup**:
-   - Checkout code
-   - Setup Node.js 24
-   - Setup Go 1.27.5
-   - Enable corepack
-
-2. **Frontend Build**:
-   ```bash
-   cd webs
-   yarn install --immutable
-   yarn run lint
-   yarn run build
-   ```
-
-3. **Backend Validation**:
-   ```bash
-   gofmt -w .
-   golangci-lint run
-   go test ./...
-   ```
-
-4. **Production Build**:
-   ```bash
-   cp -R webs/dist ./static
-   CGO_ENABLED=0 go build -tags=prod -ldflags="-s -w" -o sublinkPro
-   ```
-
-5. **Publication**:
-   - Build the images for `linux/amd64`, `linux/arm64`, `linux/arm/v7`, and `linux/386` with `release.Dockerfile`. The job downloads the Linux artifacts and mounts them during the build so each image includes only the binary for its target platform. The binary serves the embedded frontend assets.
-   - Publish the image for the channel in the table above
-   - Attach binary artifacts to preview and stable releases
+Set the repository Actions secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (read/write access). The workflow pushes `<username>/sublink-pro:latest` and `<username>/sublink-pro:sha-<full-commit-SHA>`. Without credentials, it saves an OCI archive for seven days and reports a publication failure. Set both secrets and rerun the latest workflow.
 
 ### PR Checks
 

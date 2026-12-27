@@ -1,5 +1,9 @@
 # SublinkPro Deployment Reference
 
+This fork builds only the Docker image for `linux/amd64` and `linux/arm64` using the multi-stage `Dockerfile`. Push to `main` (excluding documentation-only changes) or run the Docker Hub workflow manually on `main`. No standalone executables or GitHub Releases are published.
+
+Set the repository Actions secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (read/write access). The workflow pushes `<username>/sublink-pro:latest` and `<username>/sublink-pro:sha-<full-commit-SHA>`. Without credentials, it saves an OCI archive for seven days and reports a publication failure. Set both secrets and rerun the latest workflow.
+
 The factual, copy-pasteable command catalog the agent uses when deploying or
 managing a SublinkPro instance. **Do not invent commands or flags beyond what is
 listed here.** Every command below is verified against the project's

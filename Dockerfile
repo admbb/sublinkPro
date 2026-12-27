@@ -4,7 +4,7 @@
 # ============================================
 
 # 1. 构建前端
-FROM node:24-alpine AS frontend-builder
+FROM --platform=$BUILDPLATFORM node:24-alpine AS frontend-builder
 WORKDIR /frontend
 COPY webs ./webs
 
@@ -12,11 +12,11 @@ COPY webs ./webs
 RUN corepack enable
 
 # 使用 Yarn 安装依赖并构建
-RUN cd webs && yarn install && yarn run build
+RUN cd webs && yarn install --immutable && yarn run build
 
 
 # 2. 构建后端
-FROM golang:1.27.5 AS backend-builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5 AS backend-builder
 WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
@@ -25,7 +25,9 @@ COPY . .
 # 把前端构建产物复制到 static 目录
 COPY --from=frontend-builder /frontend/webs/dist ./static
 
-RUN CGO_ENABLED=0 go build -tags=prod -ldflags="-s -w" -o sublinkPro
+ARG TARGETOS TARGETARCH TARGETVARIANT
+RUN if [ "$TARGETARCH" = arm ]; then export GOARM="${TARGETVARIANT#v}"; fi && \
+    CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -tags=prod -ldflags="-s -w" -o sublinkPro
 
 
 # 3. 运行镜像

@@ -9,3 +9,7 @@ README.md
 README.en-US.md
 docs
 *.sh
+.git
+.agents/.tmp
+webs/dist
+static

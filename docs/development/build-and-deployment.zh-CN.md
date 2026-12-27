@@ -161,59 +161,9 @@ docker compose up -d
 
 ### GitHub Actions 工作流
 
-仓库使用 `.github/workflows/build-release.yml` 进行自动化构建。推送到 `dependabot/**` 的提交会跳过此工作流。以 `dev` 为目标的 Dependabot PR 会运行 PR 检查，合并到 `dev` 后触发常规构建流程。
+本分支仅使用多阶段 `Dockerfile` 构建 `linux/amd64` 和 `linux/arm64` 镜像。推送到 `main`（仅修改文档时除外）或在 `main` 手动运行 Docker Hub 工作流即可触发。工作流不单独发布可执行文件或 GitHub Release。
 
-| 渠道 | 触发 | Docker 镜像标签 | GitHub Release |
-| --- | --- | --- | --- |
-| 开发版 | 推送 `dev` | `dev` | 无 |
-| 预发布 | 推送 `main` | `pre-YYMMDDHHMMSS` 和 `preview` | 附多平台二进制的预发布 |
-| 稳定版 | 推送 `v*` 标签 | 版本标签和 `latest` | 附多平台二进制的正式 Release |
-
-预发布标题、二进制版本、Git 标签和固定 Docker 标签统一使用 `pre-261125093045` 这样的版本号。工作流首次为提交分配标签时记录北京时间，年份使用两位数字，精确到秒。重跑复用该提交已有的标签。时间标签已被其他提交占用时，工作流尝试下一秒。
-
-预发布公开后，工作流将 Docker 滚动标签 `:preview` 指向最近公开的预发布所对应的多架构镜像。使用时间标签可固定到某一次构建。
-
-预发布按发布时间选择当前 Git 历史中的上一条公开 Release 作为起点，正式版和预发布都参与比较。当前历史首次发布时，日志覆盖全部提交。稳定版以此前的 `v*` 标签为起点。两类发布都会列出 Docker 镜像和各平台安装包。
-
-开发版内嵌版本号 `dev-<7 位 SHA>`，用于版本卡展示。升级开发版时，重新拉取滚动更新的 `:dev` 镜像并重建容器。构建如果已被更新的提交替代，就跳过镜像推送步骤。
-
-一键脚本默认选择稳定版。安装或更新到预发布时使用 `--preview`。[安装部署指南](../user/installation.zh-CN.md)
-
-其他分支运行构建验证。预发布和稳定版会在 Docker 镜像及二进制产物就绪后发布。
-
-#### 工作流步骤
-
-1. **设置**：
-   - 检出代码
-   - 设置 Node.js 24
-   - 设置 Go 1.27.5
-   - 启用 corepack
-
-2. **前端构建**：
-   ```bash
-   cd webs
-   yarn install --immutable
-   yarn run lint
-   yarn run build
-   ```
-
-3. **后端验证**：
-   ```bash
-   gofmt -w .
-   golangci-lint run
-   go test ./...
-   ```
-
-4. **生产构建**：
-   ```bash
-   cp -R webs/dist ./static
-   CGO_ENABLED=0 go build -tags=prod -ldflags="-s -w" -o sublinkPro
-   ```
-
-5. **发布**：
-   - 使用 `release.Dockerfile` 构建 `linux/amd64`、`linux/arm64`、`linux/arm/v7` 和 `linux/386` 镜像。任务下载 Linux 产物并在构建时临时挂载，每个镜像只打包目标架构的二进制文件。前端资源由二进制内嵌并提供。
-   - 按上表推送对应渠道的 Docker 镜像
-   - 为预发布和稳定版附上二进制产物
+在仓库 Actions Secrets 中设置 `DOCKERHUB_USERNAME` 和具备读写权限的 `DOCKERHUB_TOKEN`。发布标签为 `<用户名>/sublink-pro:latest` 和 `<用户名>/sublink-pro:sha-<完整提交哈希>`。缺少凭据时保留 OCI 镜像归档 7 天，并报告发布失败。补齐密钥后重新运行最新工作流。
 
 ### PR 检查
 
